@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Child Monitoring Dashboard</title>
+
+<!-- Firebase -->
+<script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-app.js"></script>
+<script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-database.js"></script>
+
+<!-- Chart.js -->
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+<style>
+body {
+    font-family: Arial, sans-serif;
+    background: #f0f7ff;
+    margin: 0; padding: 0; color: #000;
+}
+header {
+    display:flex; justify-content:space-between; align-items:center;
+    padding: 20px 40px; background:#fff; box-shadow:0 5px 15px rgba(0,0,0,0.1);
+}
+header h1 { font-size:28px; }
+.header-icons img { width:30px; height:30px; cursor:pointer; margin-left:15px; }
+.grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); gap:20px; padding:20px 40px; }
+.card { background:#fff; padding:25px; border-radius:20px; text-align:center; box-shadow:0 5px 20px rgba(0,0,0,0.1); }
+.card h2 { margin-bottom:10px; font-size:20px; }
+.value { font-size:32px; font-weight:bold; margin-top:10px; }
+.alert { color:red; font-weight:bold; font-size:18px; }
+
+/* Modal */
+#settingsModal { display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.6); justify-content:center; align-items:center; z-index:9999; }
+#settingsModal .modal-content { background:#fff; padding:25px; border-radius:20px; width:90%; max-width:400px; position:relative; }
+#settingsModal .modal-content label { display:block; margin:10px 0 5px; font-weight:bold; }
+#settingsModal .modal-content input, #settingsModal .modal-content select { width:100%; padding:10px; border-radius:10px; border:1px solid #ccc; margin-bottom:10px; }
+#settingsModal .modal-content button { background:#4a90e2; color:#fff; border:none; padding:10px; width:100%; border-radius:10px; cursor:pointer; font-size:16px; }
+#settingsModal .modal-content span { position:absolute; top:10px; right:15px; cursor:pointer; font-size:20px; }
+
+/* Notification */
+#notifyBox { position:fixed; top:80px; right:40px; background:#ff6f91; color:#fff; padding:15px 20px; border-radius:15px; display:none; z-index:1000; font-weight:bold; }
+</style>
+</head>
+<body>
+
+<header>
+    <h1>Child Monitoring</h1>
+    <div class="header-icons">
+        <img src="https://cdn-icons-png.flaticon.com/512/1827/1827304.png" title="Notifications">
+        <img src="https://cdn-icons-png.flaticon.com/512/1828/1828479.png" title="Settings" id="settingsIcon">
+    </div>
+</header>
+
+<div class="grid">
+    <div class="card">
+        <h2>Pulse Rate ❤️</h2>
+        <div id="pulse" class="value">--</div>
+    </div>
+    <div class="card">
+        <h2>Temperature 🌡️</h2>
+        <div id="temp" class="value">--</div>
+    </div>
+    <div class="card">
+        <h2>Humidity 💧</h2>
+        <div id="hum" class="value">--</div>
+    </div>
+    <div class="card">
+        <h2>Motion 🚼</h2>
+        <div id="motion" class="value">--</div>
+    </div>
+    <div class="card">
+        <h2>Diaper Moisture 💦</h2>
+        <div id="moist" class="value">--</div>
+    </div>
+    <div class="card">
+        <h2>Alerts 🔔</h2>
+        <div id="alertBox" class="value alert">No Alerts</div>
+    </div>
+</div>
+
+<h2 style="text-align:center;">Graphs</h2>
+<div class="grid">
+    <div><canvas id="pulseChart"></canvas></div>
+    <div><canvas id="tempChart"></canvas></div>
+    <div><canvas id="humChart"></canvas></div>
+</div>
+
+<!-- Settings Modal -->
+<div id="settingsModal">
+  <div class="modal-content">
+    <span onclick="closeSettingsModal()">×</span>
+    <h2>Settings</h2>
+    <label>Baby Name</label>
+    <input type="text" id="babyNameModal">
+    <label>Pulse Threshold</label>
+    <input type="number" id="pulseThresholdModal">
+    <label>Motion Threshold</label>
+    <input type="number" id="motionThresholdModal">
+    <label>Diaper Moisture Threshold</label>
+    <input type="number" id="diaperThresholdModal">
+    <label>Notifications</label>
+    <select id="notificationsModal">
+        <option value="on">On</option>
+        <option value="off">Off</option>
+    </select>
+    <button onclick="saveSettingsModal()">Save Settings</button>
+  </div>
+</div>
+
+<div id="notifyBox"></div>
+
+<script>
+// Firebase Config - REPLACE with your project info
+const firebaseConfig = {var admin = require("firebase-admin");
+
+var serviceAccount = require("path/to/serviceAccountKey.json");
+
+admin.initializeApp({
+  credential: admin.credential.cert(serviceAccount),
+  databaseURL: "https://gurdian-eye-f9984-default-rtdb.asia-southeast1.firebasedatabase.app"
+});
+};
+firebase.initializeApp(firebaseConfig);
+const db = firebase.database();
+
+let settings = {
+    babyName: "Baby",
+    pulseThreshold: 120,
+    motionThreshold: 1,
+    diaperThreshold: 50,
+    notifications: "on"
+};
+
+// Load settings from Firebase
+db.ref("baby_monitor/settings").once("value").then(snap=>{
+    if(snap.exists()){ settings = snap.val(); }
+});
+
+// Settings Modal
+document.getElementById('settingsIcon').addEventListener('click', ()=>{
+    document.getElementById('settingsModal').style.display='flex';
+    document.getElementById('babyNameModal').value = settings.babyName;
+    document.getElementById('pulseThresholdModal').value = settings.pulseThreshold;
+    document.getElementById('motionThresholdModal').value = settings.motionThreshold;
+    document.getElementById('diaperThresholdModal').value = settings.diaperThreshold;
+    document.getElementById('notificationsModal').value = settings.notifications;
+});
+function closeSettingsModal(){ document.getElementById('settingsModal').style.display='none'; }
+function saveSettingsModal(){
+    settings = {
+        babyName: document.getElementById('babyNameModal').value,
+        pulseThreshold: parseInt(document.getElementById('pulseThresholdModal').value),
+        motionThreshold: parseInt(document.getElementById('motionThresholdModal').value),
+        diaperThreshold: parseInt(document.getElementById('diaperThresholdModal').value),
+        notifications: document.getElementById('notificationsModal').value
+    };
+    db.ref("baby_monitor/settings").set(settings).then(closeSettingsModal);
+}
+
+// Charts
+const pulseChart = new Chart(document.getElementById('pulseChart'), { type:'line', data:{labels:[], datasets:[{label:'Pulse', data:[], borderColor:'red', fill:false}]}, options:{responsive:true}});
+const tempChart = new Chart(document.getElementById('tempChart'), { type:'line', data:{labels:[], datasets:[{label:'Temp', data:[], borderColor:'orange', fill:false}]}, options:{responsive:true}});
+const humChart = new Chart(document.getElementById('humChart'), { type:'line', data:{labels:[], datasets:[{label:'Humidity', data:[], borderColor:'blue', fill:false}]}, options:{responsive:true}});
+
+// Real-time updates
+db.ref("baby_monitor/latest").on("value", snap=>{
+    const data = snap.val(); if(!data) return;
+    const now = new Date().toLocaleTimeString();
+    document.getElementById('pulse').innerText = data.pulse;
+    document.getElementById('temp').innerText = data.temperature + " °C";
+    document.getElementById('hum').innerText = data.humidity + " %";
+    document.getElementById('motion').innerText = data.motion ? "Movement":"No Movement";
+    document.getElementById('moist').innerText = data.moisture;
+
+    // Charts
+    if(pulseChart.data.labels.length>=50){ pulseChart.data.labels.shift(); pulseChart.data.datasets[0].data.shift(); tempChart.data.labels.shift(); tempChart.data.datasets[0].data.shift(); humChart.data.labels.shift(); humChart.data.datasets[0].data.shift();}
+    pulseChart.data.labels.push(now); pulseChart.data.datasets[0].data.push(data.pulse);
+    tempChart.data.labels.push(now); tempChart.data.datasets[0].data.push(data.temperature);
+    humChart.data.labels.push(now); humChart.data.datasets[0].data.push(data.humidity);
+    pulseChart.update(); tempChart.update(); humChart.update();
+
+    // Alerts
+    let alertMsg = '';
+    if(settings.notifications==='on'){
+        if(data.pulse>settings.pulseThreshold) alertMsg += `High Pulse: ${data.pulse} `;
+        if(data.moisture>settings.diaperThreshold) alertMsg += `Diaper Alert: ${data.moisture} `;
+        if(data.motion>settings.motionThreshold) alertMsg += `Movement Detected `;
+    }
+    document.getElementById('alertBox').innerText = alertMsg || 'No Alerts';
+    if(alertMsg){
+        const n = document.getElementById('notifyBox'); n.innerText = alertMsg; n.style.display='block';
+        setTimeout(()=>{n.style.display='none';},4000);
+    }
+});
+</script>
+
+</body>
+</html>
